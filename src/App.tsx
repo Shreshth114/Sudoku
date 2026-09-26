@@ -391,38 +391,32 @@ function App() {
         </>
       )}
 
-      {isDebugMode && (
-        <div style={{ marginTop: '40px', background: '#111', padding: '20px', borderRadius: '8px', color: '#ccc', width: '100%' }}>
-          <h3 style={{ color: '#fff', borderBottom: '1px solid #333', paddingBottom: '10px' }}>Developer Tools</h3>
-          
-          <div style={{ marginBottom: '30px', background: '#1a1a1d', padding: '15px', borderRadius: '8px', border: '1px solid #333' }}>
-            <h4 style={{ color: '#fff', margin: '0 0 10px 0' }}>Manual Puzzle Import</h4>
-            <div style={{ fontSize: '0.9rem', color: '#888', marginBottom: '10px' }}>
-              0 = empty • 1–9 = given
-            </div>
-            <textarea
-              style={{ width: '100%', height: '100px', background: '#000', color: '#fff', padding: '10px', border: '1px solid #444', borderRadius: '4px', fontFamily: 'monospace', marginBottom: '10px' }}
-              placeholder="Paste an 81-number Sudoku array here...&#10;Example:&#10;[0,0,7,3,0,0,0,6,0,...]"
-              value={manualImportText}
-              onChange={(e) => setManualImportText(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button
-                style={{ padding: '8px 16px', background: '#4ade80', color: '#000', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                onClick={importSudokuArray}
-              >
-                Import & Lock Puzzle
-              </button>
-              <button
-                style={{ padding: '8px 16px', background: '#333', color: '#fff', border: '1px solid #555', borderRadius: '4px', cursor: 'pointer' }}
-                onClick={copyPuzzleArray}
-              >
-                Copy Current Puzzle Array
-              </button>
-            </div>
-          </div>
+      <div style={{ marginTop: '40px', background: '#111', padding: '20px', borderRadius: '8px', color: '#ccc', width: '100%' }}>
+        <h4 style={{ color: '#fff', margin: '0 0 10px 0' }}>Manual Puzzle Import</h4>
+        <div style={{ fontSize: '0.9rem', color: '#888', marginBottom: '10px' }}>
+          0 = empty • 1–9 = given
         </div>
-      )}
+        <textarea
+          style={{ width: '100%', height: '100px', background: '#000', color: '#fff', padding: '10px', border: '1px solid #444', borderRadius: '4px', fontFamily: 'monospace', marginBottom: '10px' }}
+          placeholder="Paste an 81-number Sudoku array here...&#10;Example:&#10;[0,0,7,3,0,0,0,6,0,...]"
+          value={manualImportText}
+          onChange={(e) => setManualImportText(e.target.value)}
+        />
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button
+            style={{ padding: '8px 16px', background: '#4ade80', color: '#000', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+            onClick={importSudokuArray}
+          >
+            Import & Lock Puzzle
+          </button>
+          <button
+            style={{ padding: '8px 16px', background: '#333', color: '#fff', border: '1px solid #555', borderRadius: '4px', cursor: 'pointer' }}
+            onClick={copyPuzzleArray}
+          >
+            Copy Current Puzzle Array
+          </button>
+        </div>
+      </div>
 
       {isDebugMode && debugLogs.length > 0 && (
         <div style={{ marginTop: '20px', background: '#111', padding: '20px', borderRadius: '8px', color: '#ccc', width: '100%', overflowX: 'auto' }}>
