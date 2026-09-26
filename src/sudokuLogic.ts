@@ -61,3 +61,51 @@ function getBox(board: BoardState, boxIndex: number): CellData[] {
   }
   return box;
 }
+
+export function solveSudoku(initialValues: number[]): number[] | null {
+  const board = [...initialValues];
+
+  function isValid(b: number[], r: number, c: number, k: number): boolean {
+    for (let i = 0; i < 9; i++) {
+      const m = 3 * Math.floor(r / 3) + Math.floor(i / 3);
+      const n = 3 * Math.floor(c / 3) + (i % 3);
+      if (b[r * 9 + i] === k || b[i * 9 + c] === k || b[m * 9 + n] === k) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Check initial givens for validity
+  for (let i = 0; i < 81; i++) {
+    if (board[i] !== 0) {
+      const v = board[i];
+      board[i] = 0;
+      const r = Math.floor(i / 9);
+      const c = i % 9;
+      if (!isValid(board, r, c, v)) return null; // Conflict found
+      board[i] = v;
+    }
+  }
+
+  function solve(b: number[]): boolean {
+    for (let i = 0; i < 81; i++) {
+      if (b[i] === 0) {
+        const r = Math.floor(i / 9);
+        const c = i % 9;
+        for (let k = 1; k <= 9; k++) {
+          if (isValid(b, r, c, k)) {
+            b[i] = k;
+            if (solve(b)) return true;
+            b[i] = 0;
+          }
+        }
+        return false; // Backtrack
+      }
+    }
+    return true;
+  }
+
+  if (solve(board)) return board;
+  return null;
+}

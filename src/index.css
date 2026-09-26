@@ -66,3 +66,8 @@ button:disabled {
   cursor: not-allowed;
   transform: none;
 }
+
+.cell.highlighted {
+  background-color: rgba(74, 222, 128, 0.2);
+}
+

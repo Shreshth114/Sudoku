@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './App.css';
-import { getEmptyBoard, isValidSudoku } from './sudokuLogic';
+import { getEmptyBoard, isValidSudoku, solveSudoku } from './sudokuLogic';
 import type { BoardState } from './sudokuLogic';
+import { generateSolveSteps } from './humanSolver';
+import type { SolverStep } from './humanSolver';
 import { parseSudokuImage } from './imageParser';
 import { runOcrTest } from './ocrTester';
 import type { OCRTestResult } from './ocrTester';
@@ -43,9 +45,16 @@ function getCroppedImg(image: HTMLImageElement, crop: PixelCrop): string {
 function App() {
   const [board, setBoard] = useState<BoardState>(getEmptyBoard());
   const [initialBoard, setInitialBoard] = useState<BoardState>(getEmptyBoard());
+  const [solutionBoard, setSolutionBoard] = useState<number[] | null>(null);
+  const [history, setHistory] = useState<BoardState[]>([]);
+  const [redoHistory, setRedoHistory] = useState<BoardState[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [mode, setMode] = useState<InputMode>('fill');
   
+  const [solverMode, setSolverMode] = useState<boolean>(false);
+  const [solverSteps, setSolverSteps] = useState<SolverStep[]>([]);
+  const [currentStepIndex, setCurrentStepIndex] = useState<number>(-1);
+
   const [puzzleImage, setPuzzleImage] = useState<string | null>(null);
   const [showImage, setShowImage] = useState<boolean>(false);
   const [status, setStatus] = useState<{ text: string; type: 'success' | 'error' | '' }>({ text: '', type: '' });
@@ -73,10 +82,26 @@ function App() {
   const filledCount = board.filter(cell => cell.value !== null).length;
   const isBoardFull = filledCount === 81;
 
+  const numberCounts = React.useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (let i = 1; i <= 9; i++) counts[i] = 0;
+    board.forEach(cell => {
+      if (cell.value !== null) {
+        counts[cell.value]++;
+      }
+    });
+    return counts;
+  }, [board]);
+
   const handleNumberInput = useCallback((num: number) => {
     if (selectedIndex === null) return;
     const cell = board[selectedIndex];
     if (cell.isGiven) return;
+
+    if (mode === 'fill' && cell.value === num) return; // No change
+
+    setHistory(prev => [...prev, board.map(c => ({ ...c, notes: [...c.notes] }))]);
+    setRedoHistory([]);
 
     setBoard(prev => {
       const newBoard = [...prev];
@@ -103,7 +128,10 @@ function App() {
   const handleDelete = useCallback(() => {
     if (selectedIndex === null) return;
     const cell = board[selectedIndex];
-    if (cell.isGiven) return;
+    if (cell.isGiven || (cell.value === null && cell.notes.length === 0)) return;
+
+    setHistory(prev => [...prev, board.map(c => ({ ...c, notes: [...c.notes] }))]);
+    setRedoHistory([]);
 
     setBoard(prev => {
       const newBoard = [...prev];
@@ -115,6 +143,32 @@ function App() {
       return newBoard;
     });
   }, [selectedIndex, board]);
+
+  const handleUndo = useCallback(() => {
+    if (history.length === 0) return;
+    setHistory(prev => {
+      const newHistory = [...prev];
+      const lastState = newHistory.pop();
+      if (lastState) {
+        setRedoHistory(r => [board.map(c => ({ ...c, notes: [...c.notes] })), ...r]);
+        setBoard(lastState);
+      }
+      return newHistory;
+    });
+  }, [history, board]);
+
+  const handleRedo = useCallback(() => {
+    if (redoHistory.length === 0) return;
+    setRedoHistory(prev => {
+      const newRedo = [...prev];
+      const nextState = newRedo.shift();
+      if (nextState) {
+        setHistory(h => [...h, board.map(c => ({ ...c, notes: [...c.notes] }))]);
+        setBoard(nextState);
+      }
+      return newRedo;
+    });
+  }, [redoHistory, board]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (isCropping) return;
@@ -233,16 +287,29 @@ function App() {
   };
 
   const handleReset = () => {
-    setBoard(initialBoard.map(cell => ({ ...cell })));
+    setBoard(initialBoard.map(cell => ({ ...cell, notes: [...cell.notes] })));
+    setHistory([]);
+    setRedoHistory([]);
+    setSolverMode(false);
     setStatus({ text: "", type: '' });
     setTimer(0);
   };
 
   const importSudokuArray = () => {
     try {
-      const parsed = JSON.parse(manualImportText);
+      let parsed = JSON.parse(manualImportText);
       if (!Array.isArray(parsed)) throw new Error("Input must be an array.");
-      if (parsed.length !== 81) throw new Error("Expected exactly 81 integers.");
+
+      // Check if it's a 2D 9x9 array
+      if (parsed.length === 9 && Array.isArray(parsed[0])) {
+        const is9x9 = parsed.every(row => Array.isArray(row) && row.length === 9);
+        if (!is9x9) {
+          throw new Error("If using a 2D array, it must be exactly 9 rows by 9 columns.");
+        }
+        parsed = parsed.flat();
+      }
+
+      if (parsed.length !== 81) throw new Error("Expected exactly 81 integers or a 9x9 nested array.");
       
       const newBoard = getEmptyBoard();
       let givenCount = 0;
@@ -259,12 +326,22 @@ function App() {
         }
       }
 
+      // Solve it internally
+      const solution = solveSudoku(parsed);
+      if (!solution) {
+        throw new Error("This puzzle has no valid solution.");
+      }
+
+      setSolutionBoard(solution);
       setBoard(newBoard);
       setInitialBoard(newBoard);
+      setHistory([]);
+      setRedoHistory([]);
+      setSolverMode(false);
       setSelectedIndex(null);
       setStatus({ text: `Imported successfully! ${givenCount} givens locked ✓`, type: 'success' });
     } catch (e: any) {
-      alert(`Invalid puzzle array.\nExpected exactly 81 integers containing only 0-9.\nError: ${e.message}`);
+      alert(`Invalid puzzle array.\nError: ${e.message}`);
     }
   };
 
@@ -351,6 +428,8 @@ function App() {
           <SudokuBoard 
             board={board} 
             selectedIndex={selectedIndex} 
+            solutionBoard={solutionBoard}
+            stepHighlights={solverMode && currentStepIndex >= 0 ? solverSteps[currentStepIndex].highlights : undefined}
             onCellClick={setSelectedIndex} 
           />
 
@@ -373,9 +452,16 @@ function App() {
             <NumberPad 
               onNumberClick={handleNumberInput} 
               onDeleteClick={handleDelete} 
+              numberCounts={numberCounts}
             />
 
             <div className="action-buttons">
+              <button className="action-btn" onClick={handleUndo} disabled={history.length === 0}>
+                Undo
+              </button>
+              <button className="action-btn" onClick={handleRedo} disabled={redoHistory.length === 0}>
+                Redo
+              </button>
               <button className="action-btn" onClick={handleReset}>
                 Reset
               </button>
@@ -387,6 +473,93 @@ function App() {
                 Check
               </button>
             </div>
+            
+            {solutionBoard && (
+              <div style={{ marginTop: '20px', display: 'flex', gap: '10px' }}>
+                <button 
+                  className="action-btn" 
+                  style={{ width: '100%', background: solverMode ? '#333' : '#4ade80', color: solverMode ? '#fff' : '#000', fontWeight: 'bold' }}
+                  onClick={() => {
+                    if (solverMode) {
+                      setSolverMode(false);
+                      setBoard(initialBoard.map(c => ({ ...c, notes: [...c.notes] })));
+                      setCurrentStepIndex(-1);
+                    } else {
+                      const steps = generateSolveSteps(initialBoard);
+                      if (steps.length === 0) {
+                        alert("No logical steps found for this puzzle.");
+                        return;
+                      }
+                      setSolverSteps(steps);
+                      setSolverMode(true);
+                      setCurrentStepIndex(-1);
+                      setBoard(initialBoard.map(c => ({ ...c, notes: c.value ? [] : [1,2,3,4,5,6,7,8,9] })));
+                    }
+                  }}
+                >
+                  {solverMode ? 'Exit Solver Mode' : 'How to Solve'}
+                </button>
+              </div>
+            )}
+            
+            {solverMode && (
+              <div style={{ marginTop: '15px', background: '#1a1a1d', padding: '15px', borderRadius: '8px', border: '1px solid #333' }}>
+                <h4 style={{ color: '#4ade80', margin: '0 0 10px 0' }}>
+                  {currentStepIndex >= 0 ? solverSteps[currentStepIndex].title : "Solver Ready"}
+                </h4>
+                <p style={{ color: '#ccc', margin: '0 0 15px 0', fontSize: '0.9rem' }}>
+                  {currentStepIndex >= 0 ? solverSteps[currentStepIndex].description : "Click Next to step through logical deductions."}
+                </p>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button 
+                    className="action-btn" 
+                    disabled={currentStepIndex < 0}
+                    onClick={() => {
+                      const prevIdx = currentStepIndex - 1;
+                      const b = initialBoard.map(c => ({ ...c, notes: c.value ? [] : [1,2,3,4,5,6,7,8,9] }));
+                      for (let i = 0; i <= prevIdx; i++) {
+                        const act = solverSteps[i].action;
+                        if (act.type === 'fill') {
+                          b[act.index].value = act.value;
+                          b[act.index].notes = [];
+                        } else if (act.type === 'eliminate') {
+                          act.eliminations.forEach(e => {
+                            b[e.index].notes = b[e.index].notes.filter(n => !e.candidates.includes(n));
+                          });
+                        }
+                      }
+                      setBoard(b);
+                      setCurrentStepIndex(prevIdx);
+                    }}
+                  >
+                    Previous
+                  </button>
+                  <button 
+                    className="action-btn check-btn" 
+                    disabled={currentStepIndex >= solverSteps.length - 1}
+                    onClick={() => {
+                      const nextIdx = currentStepIndex + 1;
+                      const act = solverSteps[nextIdx].action;
+                      setBoard(prev => {
+                        const newBoard = prev.map(c => ({ ...c, notes: [...c.notes] }));
+                        if (act.type === 'fill') {
+                          newBoard[act.index].value = act.value;
+                          newBoard[act.index].notes = [];
+                        } else if (act.type === 'eliminate') {
+                          act.eliminations.forEach(e => {
+                            newBoard[e.index].notes = newBoard[e.index].notes.filter(n => !e.candidates.includes(n));
+                          });
+                        }
+                        return newBoard;
+                      });
+                      setCurrentStepIndex(nextIdx);
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -394,11 +567,11 @@ function App() {
       <div style={{ marginTop: '40px', background: '#111', padding: '20px', borderRadius: '8px', color: '#ccc', width: '100%' }}>
         <h4 style={{ color: '#fff', margin: '0 0 10px 0' }}>Manual Puzzle Import</h4>
         <div style={{ fontSize: '0.9rem', color: '#888', marginBottom: '10px' }}>
-          0 = empty • 1–9 = given
+          0 = empty • 1–9 = given (Accepts 9×9 nested or 81-number flat array)
         </div>
         <textarea
           style={{ width: '100%', height: '100px', background: '#000', color: '#fff', padding: '10px', border: '1px solid #444', borderRadius: '4px', fontFamily: 'monospace', marginBottom: '10px' }}
-          placeholder="Paste an 81-number Sudoku array here...&#10;Example:&#10;[0,0,7,3,0,0,0,6,0,...]"
+          placeholder="Paste a 9×9 Sudoku array here...&#10;Example:&#10;[&#10;  [0,0,7,3,0,0,0,6,0],&#10;  [3,8,4,0,1,0,0,0,0],&#10;  ...&#10;]"
           value={manualImportText}
           onChange={(e) => setManualImportText(e.target.value)}
         />
