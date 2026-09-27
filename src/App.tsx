@@ -43,11 +43,25 @@ function getCroppedImg(image: HTMLImageElement, crop: PixelCrop): string {
 }
 
 function App() {
-  const [board, setBoard] = useState<BoardState>(getEmptyBoard());
-  const [initialBoard, setInitialBoard] = useState<BoardState>(getEmptyBoard());
-  const [solutionBoard, setSolutionBoard] = useState<number[] | null>(null);
-  const [history, setHistory] = useState<BoardState[]>([]);
-  const [redoHistory, setRedoHistory] = useState<BoardState[]>([]);
+  const savedState = React.useMemo(() => {
+    try {
+      const data = localStorage.getItem('sudoku-save');
+      if (data) {
+        const parsed = JSON.parse(data);
+        const isCompleted = parsed.board && parsed.board.every((c: any) => c.value !== null) && parsed.solutionBoard && parsed.board.every((c: any, i: number) => c.value === parsed.solutionBoard[i]);
+        if (!isCompleted && parsed.initialBoard && parsed.board) {
+          return parsed;
+        }
+      }
+    } catch(e) {}
+    return null;
+  }, []);
+
+  const [board, setBoard] = useState<BoardState>(savedState?.board || getEmptyBoard());
+  const [initialBoard, setInitialBoard] = useState<BoardState>(savedState?.initialBoard || getEmptyBoard());
+  const [solutionBoard, setSolutionBoard] = useState<number[] | null>(savedState?.solutionBoard || null);
+  const [history, setHistory] = useState<BoardState[]>(savedState?.history || []);
+  const [redoHistory, setRedoHistory] = useState<BoardState[]>(savedState?.redoHistory || []);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [mode, setMode] = useState<InputMode>('fill');
   
@@ -59,8 +73,27 @@ function App() {
   const [showImage, setShowImage] = useState<boolean>(false);
   const [status, setStatus] = useState<{ text: string; type: 'success' | 'error' | '' }>({ text: '', type: '' });
   
-  const [timer, setTimer] = useState<number>(0);
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+  const [timer, setTimer] = useState<number>(savedState?.timer || 0);
+  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(savedState?.isTimerRunning || false);
+  const [mistakeCount, setMistakeCount] = useState<number>(savedState?.mistakeCount || 0);
+
+  useEffect(() => {
+    if (!solutionBoard) {
+      localStorage.removeItem('sudoku-save');
+      return;
+    }
+    const stateToSave = {
+      board,
+      initialBoard,
+      solutionBoard,
+      history,
+      redoHistory,
+      timer,
+      isTimerRunning,
+      mistakeCount
+    };
+    localStorage.setItem('sudoku-save', JSON.stringify(stateToSave));
+  }, [board, initialBoard, solutionBoard, history, redoHistory, timer, isTimerRunning, mistakeCount]);
 
   // Crop State
   const [imgSrc, setImgSrc] = useState<string>('');
@@ -110,6 +143,9 @@ function App() {
       if (mode === 'fill') {
         currentCell.value = num;
         currentCell.notes = [];
+        if (solutionBoard && num !== solutionBoard[selectedIndex]) {
+          setMistakeCount(m => m + 1);
+        }
       } else {
         if (currentCell.value !== null) return prev;
         
@@ -293,6 +329,8 @@ function App() {
     setSolverMode(false);
     setStatus({ text: "", type: '' });
     setTimer(0);
+    setMistakeCount(0);
+    setIsTimerRunning(false);
   };
 
   const importSudokuArray = () => {
@@ -339,6 +377,9 @@ function App() {
       setRedoHistory([]);
       setSolverMode(false);
       setSelectedIndex(null);
+      setTimer(0);
+      setIsTimerRunning(false);
+      setMistakeCount(0);
       setStatus({ text: `Imported successfully! ${givenCount} givens locked ✓`, type: 'success' });
     } catch (e: any) {
       alert(`Invalid puzzle array.\nError: ${e.message}`);
@@ -372,6 +413,9 @@ function App() {
             >
               Reset Timer
             </button>
+            <div className="mistakes" style={{ fontSize: '1rem', color: mistakeCount > 0 ? '#ef4444' : '#aaa', marginLeft: '10px' }}>
+              Mistakes: {mistakeCount}
+            </div>
           </div>
           <div className="progress">{filledCount} / 81</div>
         </div>
